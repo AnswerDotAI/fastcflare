@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.1.2
+
+### New Features
+
+- Add CfGql GraphQL client, R2 token helpers, and standard CLOUDFLARE_* env defaults ([#10](https://github.com/AnswerDotAI/fastcflare/pull/10)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.1.1
 
 ### New Features
