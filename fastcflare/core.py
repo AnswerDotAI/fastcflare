@@ -23,39 +23,48 @@ def _op_parts(path):
     segs = path.strip('/').split('/')
     return [snake(s) for s in segs if not s.startswith('{')], not segs[-1].startswith('{'), [s.strip('{}') for s in segs if s.startswith('{')]
 
-# %% #fd2d07d1
-def cf_names(spec):
-    "Map each op's canonical (verb, snaked-segments) key to (group_segments, op_name), collision-free across the surface"
+def _base_names(spec):
     ops = {}
     for p, item in spec['paths'].items():
         for v in item:
-            if v in ('get','post','put','patch','delete','head','options'): ops.setdefault(_canon(v,p), p)
+            if v in ('get','post','put','patch','delete','head','options'): ops.setdefault(_canon(v, p), p)
     gets = defaultdict(set)
-    for (v,_),p in ops.items():
+    for (v, _), p in ops.items():
         g, coll, _ = _op_parts(p)
-        if v=='get': gets[tuple(g)].add(coll)
+        if v == 'get': gets[tuple(g)].add(coll)
     res = {}
-    for k,p in ops.items():
-        v = k[0]
+    for k, p in ops.items():
         g, coll, ps = _op_parts(p)
-        nm = 'list' if v=='get' and coll and len(gets[tuple(g)])==2 else v
-        res[k] = [tuple(g), nm, ps]
+        res[k] = [tuple(g), 'list' if k[0]=='get' and coll and len(gets[tuple(g)])==2 else k[0], ps]
+    return res
+
+# %% #de72d8f1
+def _disambig_siblings(res):
     sibs = defaultdict(list)
-    for k,(g,n,ps) in res.items(): sibs[(g,n)].append(k)
+    for k, (g, n, _) in res.items(): sibs[(g, n)].append(k)
     for ks in sibs.values():
-        if len(ks)==1: continue
+        if len(ks) == 1: continue
         common = set.intersection(*(set(res[k][2]) for k in ks))
         for k in ks:
-            extra = [q for q in res[k][2] if q not in common]
-            if extra: res[k][1] += '_by_'+'_'.join(extra)
+            if extra := [q for q in res[k][2] if q not in common]: res[k][1] += '_by_' + '_'.join(extra)
+
+# %% #00650f57
+def _fold_shadowed(res):
     opnms, kids = defaultdict(set), defaultdict(set)
-    for g,n,_ in res.values():
+    for g, n, _ in res.values():
         opnms[g].add(n)
-        for i in range(1,len(g)): kids[g[:i]].add(g[i])
-    for g,seg in [(g,s) for g in opnms for s in kids[g]&opnms[g]]:
-        for k,(og,n,ps) in res.items():
-            if og==g+(seg,): res[k] = [g, f'{seg}_{n}', ps]
-    return {k:(list(g),n) for k,(g,n,ps) in res.items()}
+        for i in range(1, len(g)): kids[g[:i]].add(g[i])
+    for g, seg in [(g, s) for g in opnms for s in kids[g] & opnms[g]]:
+        for k, (og, n, ps) in res.items():
+            if og == g + (seg,): res[k] = [g, f'{seg}_{n}', ps]
+
+# %% #fd2d07d1
+def cf_names(spec):
+    "Map each op's canonical (verb, snaked-segments) key to (group_segments, op_name), collision-free across the surface"
+    res = _base_names(spec)
+    _disambig_siblings(res)
+    _fold_shadowed(res)
+    return {k: (list(g), n) for k, (g, n, _) in res.items()}
 
 # %% #30441f94
 def cf_group_func(names):
@@ -93,6 +102,7 @@ def _cf_auth(
     hdrs = ({'X-Auth-Email': email, 'X-Auth-Key': api_key} if api_key else {'Authorization': f'Bearer {token}'}) | {'Content-Type': 'application/json'}
     return hdrs, account_id, token, email, api_key
 
+# %% #9d46e0d3
 class CloudflareApi:
     "Cloudflare API client supporting user tokens, account tokens, and global API keys"
     def __init__(self,
@@ -150,7 +160,7 @@ def r2_s3_creds(
     acct = account_id or os.environ['CLOUDFLARE_ACCOUNT_ID']
     host = f'{acct}.r2.cloudflarestorage.com' if jurisdiction=='default' else f'{acct}.{jurisdiction}.r2.cloudflarestorage.com'
     return AttrDict(access_key_id=token_id, secret_access_key=hashlib.sha256(token_value.encode()).hexdigest(),
-                    endpoint=f'https://{host}', region='auto')
+        endpoint=f'https://{host}', region='auto')
 
 
 # %% #904634a7
