@@ -16,11 +16,11 @@ classifiers = [
     "Programming Language :: Python :: 3 :: Only",
 ]
 dependencies = [
-  'fastspec>=0.2.9'
+  'fastspec>=0.2.14'
 ]
 
 [project.optional-dependencies]
-dev = ['httpx', 'pyskills']
+dev = ['httpx', 'pyskills>=0.0.47']
 
 [project.urls]
 Repository = "https://github.com/AnswerDotAI/fastcflare"

@@ -124,7 +124,9 @@ class CloudflareApi:
         return await self.user.tokens.verify.get()
 
     def __dir__(self): return super().__dir__() + list(self.groups)
-    def _repr_markdown_(self): return "\n".join(f"- {o}" for o in sorted(self.groups))
+    def _group_list(self): return '\n'.join(f'- {o}' for o in sorted(self.groups))
+    def _repr_markdown_(self): return self._group_list()
+    def __pyskill_doc__(self): return self._group_list() + '\n\nUse `doc(cf.zones)` to list operations and `doc(cf.zones.list)` for parameters.'
     def __getattr__(self, k): return self.groups[k] if 'groups' in vars(self) and k in self.groups else stop(AttributeError(k))
 
 # %% #de443569
