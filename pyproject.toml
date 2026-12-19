@@ -4,7 +4,6 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "fastcflare"
-dynamic = ["version"]
 description = "Complete access to the Cloudflare SDK"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -18,6 +17,7 @@ classifiers = [
 dependencies = [
   'fastspec>=0.2.14'
 ]
+version = "0.1.4"
 
 [project.optional-dependencies]
 dev = ['httpx', 'pyskills>=0.0.47']
@@ -31,9 +31,6 @@ fastcflare = "fastcflare.skill"
 
 [project.entry-points.fastship]
 fastcflare = "fastcflare._modidx:d"
-[tool.setuptools.dynamic]
-version = {attr = "fastcflare.__version__"}
-
 [tool.setuptools.packages.find]
 include = ["fastcflare"]
 
