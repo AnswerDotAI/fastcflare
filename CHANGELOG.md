@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.1.4
+
+### Bug Fixes
+
+- Reject empty R2 bucket selections and conflicting credentials ([#11](https://github.com/AnswerDotAI/fastcflare/pull/11)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.1.3
 
 
