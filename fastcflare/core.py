@@ -21,22 +21,17 @@ def _canon(verb, path): return verb.lower(), tuple(snake(s.strip('{}')) if s.sta
 def _op_parts(path):
     "Snaked non-param segments, collection flag (path ends on a non-param segment), and param names"
     segs = path.strip('/').split('/')
-    return [snake(s) for s in segs if not s.startswith('{')], not segs[-1].startswith('{'), [s.strip('{}') for s in segs if s.startswith('{')]
+    group = tuple(snake(s) for s in segs if not s.startswith('{'))
+    return group, not segs[-1].startswith('{'), [s.strip('{}') for s in segs if s.startswith('{')]
 
 def _base_names(spec):
     ops = {}
     for p, item in spec['paths'].items():
+        parts = _op_parts(p)
         for v in item:
-            if v in ('get','post','put','patch','delete','head','options'): ops.setdefault(_canon(v, p), p)
-    gets = defaultdict(set)
-    for (v, _), p in ops.items():
-        g, coll, _ = _op_parts(p)
-        if v == 'get': gets[tuple(g)].add(coll)
-    res = {}
-    for k, p in ops.items():
-        g, coll, ps = _op_parts(p)
-        res[k] = [tuple(g), 'list' if k[0]=='get' and coll and len(gets[tuple(g)])==2 else k[0], ps]
-    return res
+            if v in ('get','post','put','patch','delete','head','options'): ops.setdefault(_canon(v, p), parts)
+    single = {g for (v,_),(g,coll,_) in ops.items() if v=='get' and not coll}
+    return {k:[g, 'list' if k[0]=='get' and coll and g in single else k[0], ps] for k,(g,coll,ps) in ops.items()}
 
 # %% #de72d8f1
 def _disambig_siblings(res):
@@ -117,6 +112,11 @@ class CloudflareApi:
         self.cli = OpenAPIClient(_cf_spec(), headers=hdrs, timeout=60.0)
         self.groups = self.cli.groups
 
+    async def _token_request(self, account_token, acct, perm_names):
+        api,args = (self.accounts.tokens, (acct,)) if account_token else (self.user.tokens, ())
+        groups = (await api.permission_groups.get(*args)).result
+        return partial(api.post, *args), [dict(id=p.id) for p in groups if p.name in perm_names]
+
     async def verify(self):
         "Check credentials via `/user` (global API key), account token verify (`account_token=True`), or user token verify."
         if self.api_key: return await self.user.get()
@@ -124,9 +124,8 @@ class CloudflareApi:
         return await self.user.tokens.verify.get()
 
     def __dir__(self): return super().__dir__() + list(self.groups)
-    def _group_list(self): return '\n'.join(f'- {o}' for o in sorted(self.groups))
-    def _repr_markdown_(self): return self._group_list()
-    def __pyskill_doc__(self): return self._group_list() + '\n\nUse `doc(cf.zones)` to list operations and `doc(cf.zones.list)` for parameters.'
+    def _repr_markdown_(self): return '\n'.join(f'- {o}' for o in sorted(self.groups))
+    def __pyskill_doc__(self): return self._repr_markdown_() + '\n\nUse `doc(cf.zones)` to list operations and `doc(cf.zones.list)` for parameters.'
     def __getattr__(self, k): return self.groups[k] if 'groups' in vars(self) and k in self.groups else stop(AttributeError(k))
 
 # %% #de443569
@@ -143,13 +142,11 @@ async def create_token(
     "Create a user or account-owned API token limited to `doms`. The token's value is shown only in this response."
     pref = 'com.cloudflare.api.'+grp
     acct = account_id or self.account_id
-    tok_api = self.accounts.tokens if account_token else self.user.tokens
-    pgs = (await (tok_api.permission_groups.get(acct) if account_token else tok_api.permission_groups.get())).result
-    perms = [dict(id=p.id) for p in pgs if p.name in perm_names]
+    post,perms = await self._token_request(account_token, acct, perm_names)
     zids = {f'{pref}{(await self.zones.list(name=d)).result[0].id}':'*' for d in doms}
     resources = {f'com.cloudflare.api.account.{acct}': zids} if account_token else zids
     pol = [dict(effect='allow', resources=resources, permission_groups=perms)]
-    return await (tok_api.post(acct, name=name, policies=pol) if account_token else tok_api.post(name=name, policies=pol))
+    return await post(name=name, policies=pol)
 
 # %% #7e4a9033
 def r2_s3_creds(
@@ -187,11 +184,9 @@ async def create_r2_token(
     else:
         perm = 'Workers R2 Storage Write' if write else 'Workers R2 Storage Read'
         resources = {f'com.cloudflare.api.account.{acct}': '*'}
-    tok_api = self.accounts.tokens if account_token else self.user.tokens
-    pgs = (await (tok_api.permission_groups.get(acct) if account_token else tok_api.permission_groups.get())).result
-    perms = [dict(id=p.id) for p in pgs if p.name == perm]
+    post,perms = await self._token_request(account_token, acct, (perm,))
     if not perms: raise ValueError(f'Permission group not found: {perm}')
     kw = dict(name=name, policies=[dict(effect='allow', resources=resources, permission_groups=perms)])
     if expires_on: kw['expires_on'] = expires_on
-    res = await (tok_api.post(acct, **kw) if account_token else tok_api.post(**kw))
+    res = await post(**kw)
     return AttrDict(token=res, s3=r2_s3_creds(res.result.id, res.result.value, acct, jurisdiction))
