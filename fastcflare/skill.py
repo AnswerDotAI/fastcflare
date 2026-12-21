@@ -9,7 +9,7 @@ notation: /why
 ### Auth and env vars
 
 - standard env vars: `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_KEY`, `CLOUDFLARE_EMAIL`
-- `CloudflareApi()` / `CfGql()`: default `account_id` from `CLOUDFLARE_ACCOUNT_ID`; auth uses explicit `token`, else explicit `api_key`/`email` (defaulting the other from env), else `CLOUDFLARE_API_TOKEN`, else `CLOUDFLARE_API_KEY` + `CLOUDFLARE_EMAIL`
+- `CloudflareApi()` / `CfGql()`: explicit `token` + `api_key` raises `ValueError`. Auth order: explicit `token`, explicit `api_key` or `email` (missing partner from env), `CLOUDFLARE_API_TOKEN`, then `CLOUDFLARE_API_KEY` + `CLOUDFLARE_EMAIL`. `account_id` defaults to `CLOUDFLARE_ACCOUNT_ID`.
 - global API key when `CLOUDFLARE_API_TOKEN` is also set: `CloudflareApi(api_key=os.environ['CLOUDFLARE_API_KEY'])` (fills `email` and `account_id` from env)
 - account-owned token: pass `account_token=True` so `verify()` hits `/accounts/{account_id}/tokens/verify` instead of `/user/tokens/verify`
 

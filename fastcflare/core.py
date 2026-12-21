@@ -87,6 +87,7 @@ def _cf_auth(
     api_key=None, # Global API key; defaults to `CLOUDFLARE_API_KEY` when no token is given or set
 ):
     "Resolve Cloudflare auth headers and `account_id` from arguments and `CLOUDFLARE_*` env vars."
+    if token is not None and api_key is not None: raise ValueError('Pass either token or api_key, not both')
     account_id = account_id or os.getenv('CLOUDFLARE_ACCOUNT_ID')
     if not token:
         if api_key or email:
@@ -163,11 +164,18 @@ def r2_s3_creds(
 
 
 # %% #904634a7
+def _r2_scope(acct, buckets, write, jurisdiction):
+    action = 'Write' if write else 'Read'
+    if buckets is None: return f'Workers R2 Storage {action}', {f'com.cloudflare.api.account.{acct}': '*'}
+    buckets = [buckets] if isinstance(buckets, str) else list(buckets)
+    if not buckets or not all(buckets): raise ValueError('Specify bucket names, or None for account-wide R2 access')
+    return f'Workers R2 Storage Bucket Item {action}', {f'com.cloudflare.edge.r2.bucket.{acct}_{jurisdiction}_{b}': '*' for b in buckets}
+
 @patch
 async def create_r2_token(
     self:CloudflareApi,
     name:str, # Name for the new R2 token
-    buckets=None, # Bucket name or iterable of bucket names; None grants account-wide R2 access
+    buckets=None, # Bucket name or nonempty iterable of bucket names; None grants account-wide R2 access
     write:bool=True, # Grant read/write access (False for read-only)
     account_id:str=None, # Account ID; defaults to `self.account_id`
     account_token:bool=True, # Create an account-owned service token (False for a user-owned token)
@@ -177,13 +185,7 @@ async def create_r2_token(
     "Create a Cloudflare R2 API token and return both the API response (`token`) and derived S3 credentials (`s3`)."
     acct = account_id or self.account_id
     if not acct: raise ValueError('account_id is required (pass it or set CLOUDFLARE_ACCOUNT_ID)')
-    if isinstance(buckets, str): buckets = [buckets]
-    if buckets:
-        perm = 'Workers R2 Storage Bucket Item Write' if write else 'Workers R2 Storage Bucket Item Read'
-        resources = {f'com.cloudflare.edge.r2.bucket.{acct}_{jurisdiction}_{b}': '*' for b in buckets}
-    else:
-        perm = 'Workers R2 Storage Write' if write else 'Workers R2 Storage Read'
-        resources = {f'com.cloudflare.api.account.{acct}': '*'}
+    perm,resources = _r2_scope(acct, buckets, write, jurisdiction)
     post,perms = await self._token_request(account_token, acct, (perm,))
     if not perms: raise ValueError(f'Permission group not found: {perm}')
     kw = dict(name=name, policies=[dict(effect='allow', resources=resources, permission_groups=perms)])
