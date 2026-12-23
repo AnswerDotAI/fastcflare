@@ -89,13 +89,12 @@ def _cf_auth(
     "Resolve Cloudflare auth headers and `account_id` from arguments and `CLOUDFLARE_*` env vars."
     if token is not None and api_key is not None: raise ValueError('Pass either token or api_key, not both')
     account_id = account_id or os.getenv('CLOUDFLARE_ACCOUNT_ID')
+    if not (token or api_key or email): token = os.getenv('CLOUDFLARE_API_TOKEN')
     if not token:
-        if api_key or email:
-            api_key = api_key or os.getenv('CLOUDFLARE_API_KEY')
-            email = email or os.getenv('CLOUDFLARE_EMAIL')
-        elif t := os.getenv('CLOUDFLARE_API_TOKEN'): token = t
-        elif k := os.getenv('CLOUDFLARE_API_KEY'): api_key, email = k, os.getenv('CLOUDFLARE_EMAIL')
-    hdrs = ({'X-Auth-Email': email, 'X-Auth-Key': api_key} if api_key else {'Authorization': f'Bearer {token}'}) | {'Content-Type': 'application/json'}
+        api_key = api_key or os.getenv('CLOUDFLARE_API_KEY')
+        if api_key: email = email or os.getenv('CLOUDFLARE_EMAIL')
+    hdrs = {'X-Auth-Email': email, 'X-Auth-Key': api_key} if api_key else {'Authorization': f'Bearer {token}'}
+    hdrs['Content-Type'] = 'application/json'
     return hdrs, account_id, token, email, api_key
 
 # %% #9d46e0d3
