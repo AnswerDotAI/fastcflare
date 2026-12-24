@@ -33,10 +33,12 @@ def build_gql_spec(
     api_key=None, # Global API key; defaults to `CLOUDFLARE_API_KEY` when no token is given or set
 ):
     "Regenerate the distilled GraphQL schema tables shipped as `fastcflare.gql_spec`."
-    hdrs, *_ = _cf_auth(token, None, email, api_key)
+    hdrs, *_ = _cf_auth(token, email=email, api_key=api_key)
     r = httpx2.post(url, json=dict(query=INTROSPECT), headers=hdrs, timeout=60)
     r.raise_for_status()
-    GqlSpec.from_introspection(r.json()).save(nm)
+    raw = r.json()
+    if raw.get('errors'): raise GqlError(raw['errors'], raw.get('data'))
+    GqlSpec.from_introspection(raw).save(nm)
 
 # %% #1c76e640
 class CfGql(GqlClient):

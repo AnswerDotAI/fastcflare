@@ -95,7 +95,7 @@ def _cf_auth(
         if api_key: email = email or os.getenv('CLOUDFLARE_EMAIL')
     hdrs = {'X-Auth-Email': email, 'X-Auth-Key': api_key} if api_key else {'Authorization': f'Bearer {token}'}
     hdrs['Content-Type'] = 'application/json'
-    return hdrs, account_id, token, email, api_key
+    return hdrs, account_id, dict(token=token, email=email, api_key=api_key)
 
 # %% #9d46e0d3
 class CloudflareApi:
@@ -107,9 +107,9 @@ class CloudflareApi:
         api_key=None, # Global API key; defaults to `CLOUDFLARE_API_KEY` when no token is given or set
         account_token:bool=False, # Is `token` an account-owned token (uses `/accounts/{account_id}/tokens/verify`)?
     ):
-        hdrs, account_id, token, email, api_key = _cf_auth(token, account_id, email, api_key)
-        store_attr()
-        self.cli = OpenAPIClient(_cf_spec(), headers=hdrs, timeout=60.0)
+        hdrs, account_id, creds = _cf_auth(token, account_id, email, api_key)
+        store_attr('account_id,account_token', **creds)
+        self.cli = OpenAPIClient(_cf_spec(), headers=hdrs)
         self.groups = self.cli.groups
 
     async def _token_request(self, account_token, acct, perm_names):
