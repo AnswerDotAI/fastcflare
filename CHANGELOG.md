@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.1.5
+
+### Bug Fixes
+
+- Report GraphQL errors before saving a generated schema ([#12](https://github.com/AnswerDotAI/fastcflare/pull/12)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.1.4
 
 ### Bug Fixes
