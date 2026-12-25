@@ -140,13 +140,12 @@ async def create_token(
     account_id:str=None, # Account ID for account-owned tokens; defaults to `self.account_id`
 ):
     "Create a user or account-owned API token limited to `doms`. The token's value is shown only in this response."
-    pref = 'com.cloudflare.api.'+grp
     acct = account_id or self.account_id
     post,perms = await self._token_request(account_token, acct, perm_names)
-    zids = {f'{pref}{(await self.zones.list(name=d)).result[0].id}':'*' for d in doms}
-    resources = {f'com.cloudflare.api.account.{acct}': zids} if account_token else zids
-    pol = [dict(effect='allow', resources=resources, permission_groups=perms)]
-    return await post(name=name, policies=pol)
+    prefix = f'com.cloudflare.api.{grp}'
+    resources = {prefix + (await self.zones.list(name=d)).result[0].id: '*' for d in doms}
+    if account_token: resources = {f'com.cloudflare.api.account.{acct}': resources}
+    return await post(name=name, policies=[dict(effect='allow', resources=resources, permission_groups=perms)])
 
 # %% #7e4a9033
 def r2_s3_creds(

@@ -15,7 +15,7 @@ classifiers = [
     "Programming Language :: Python :: 3 :: Only",
 ]
 dependencies = [
-  'fastspec>=0.2.14'
+  'fastspec>=0.2.18'
 ]
 version = "0.1.6"
 
