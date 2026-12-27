@@ -8,9 +8,9 @@ Docs: https://AnswerDotAI.github.io/fastcflare/core.md"""
 __all__ = ['CF_OPENAPI_URL', 'cf_names', 'cf_group_func', 'build_spec', 'CloudflareApi', 'r2_s3_creds']
 
 # %% #2b79e1ee
-import hashlib, json
+import hashlib
 from fastcore.utils import *
-from fastcore.net import urlread
+from fastcore.net import urljson
 from fastspec.oapi import SpecParser, OpenAPIClient
 from fastcore.apisurface import snake
 from collections import defaultdict
@@ -72,7 +72,7 @@ CF_OPENAPI_URL = 'https://raw.githubusercontent.com/cloudflare/api-schemas/main/
 
 def build_spec(nm='fastcflare/cf_spec.py', url=CF_OPENAPI_URL):
     "Regenerate the compact spec module `cf_spec.py` from Cloudflare's OpenAPI schema."
-    schema = dict2obj(json.loads(urlread(url)))
+    schema = urljson(url)
     SpecParser.from_openapi(schema, cf_group_func(cf_names(schema))).save(nm)
 
 def _cf_spec():
