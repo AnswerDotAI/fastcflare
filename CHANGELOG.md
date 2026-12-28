@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.1.6
+
+### New Features
+
+- Publish static sites directly from Python ([#13](https://github.com/AnswerDotAI/fastcflare/pull/13)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.1.5
 
 ### Bug Fixes
