@@ -45,6 +45,15 @@ await cf.zones.dns_records.delete(zid, rec.result.id)
 - R2 token + S3 creds: `r2 = await cf.create_r2_token('sccache', buckets='aai-sccache', write=True)` (default `account_token=True`; `buckets=None` for account-wide R2); returns `AttrDict(token=..., s3=AttrDict(access_key_id, secret_access_key, endpoint, region))`; new tokens take ~2-4s to propagate to Cloudflare's S3 edge
 - derive S3 creds from an existing token pair: `r2_s3_creds(token_id, token_value, account_id=None, jurisdiction='default')` (`secret_access_key = sha256(token_value).hexdigest()`)
 
+### Publish a site
+
+- `await cf.publish_site(path, prefix='demo')`: HTML file, directory or `.zip`, with `index.html` at top level → new URL, e.g. `https://demo-1a2b3c4d5e6f7890.<subdomain>.workers.dev/`; unlisted (`noindex`), not private
+- update, same URL: `await cf.publish_site(path, 'demo-1a2b3c4d5e6f7890')`; replaces any Worker with that name, unchecked
+- find: `(await cf.accounts.workers.scripts.list(cf.account_id)).result`; empty, no error, if token lacks Workers rights
+- delete: `await cf.accounts.workers.scripts.delete(cf.account_id, 'demo-1a2b3c4d5e6f7890')`
+- publish-ready directories and archives only: .assetsignore isn't interpreted. Dotfiles, hidden folders (including .well-known) and filesystem symlinks skipped.
+- pages need their own `<meta charset="utf-8">`    /Cloudflare drops the upload charset
+
 ### GraphQL Analytics (`CfGql`)
 
 - discover datasets and filter/orderBy types offline: `xdir(gql.account(), 'r2')`, `doc(gql.account().r2StorageAdaptiveGroups)`, `doc(gql.t.AccountR2StorageAdaptiveGroupsFilter_InputObject)`

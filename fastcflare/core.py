@@ -1,4 +1,4 @@
-"""Cloudflare REST client (`CloudflareApi`), token helpers, and `r2_s3_creds`
+"""Cloudflare REST client (`CloudflareApi`), token helpers, `r2_s3_creds`, and `publish_site`
 
 Docs: https://AnswerDotAI.github.io/fastcflare/core.md"""
 
@@ -8,7 +8,7 @@ Docs: https://AnswerDotAI.github.io/fastcflare/core.md"""
 __all__ = ['CF_OPENAPI_URL', 'cf_names', 'cf_group_func', 'build_spec', 'CloudflareApi', 'r2_s3_creds']
 
 # %% #2b79e1ee
-import hashlib
+import base64, hashlib, mimetypes, secrets, zipfile
 from fastcore.utils import *
 from fastcore.net import urljson
 from fastspec.oapi import SpecParser, OpenAPIClient
@@ -190,3 +190,53 @@ async def create_r2_token(
     if expires_on: kw['expires_on'] = expires_on
     res = await post(**kw)
     return AttrDict(token=res, s3=r2_s3_creds(res.result.id, res.result.value, acct, jurisdiction))
+
+# %% #4761da38
+def _hidden(p): return any(o.startswith('.') for o in p.split('/'))
+
+def _site_files(path):
+    "Files of an HTML page, directory or zip, as relative path to bytes, without hidden files"
+    path = Path(path)
+    if path.is_symlink() or path.name.startswith('.'): raise ValueError(f'Hidden file or symlink: {path}')
+    if path.is_dir():
+        fs = {n: o.read_bytes() for o in path.rglob('*')
+              if not o.is_symlink() and o.is_file() and not _hidden(n:=o.relative_to(path).as_posix())}
+    elif path.suffix.lower()=='.zip':
+        with zipfile.ZipFile(path) as z: fs = {n: z.read(n) for n in z.namelist() if not n.endswith('/') and not _hidden(n)}
+        if len({n.partition('/')[0] for n in fs})==1 and 'index.html' not in fs: fs = {n.partition('/')[2]: b for n,b in fs.items()}
+    elif path.suffix.lower() in ('.html', '.htm'): fs = {'index.html': path.read_bytes()}
+    else: raise ValueError(f'Expected an HTML file, directory or zip: {path}')
+    if 'index.html' not in fs: raise ValueError(f'No index.html at the top level of {path}')
+    return fs
+
+# %% #c4679ae1
+@patch
+async def publish_site(
+    self:CloudflareApi,
+    path:str|Path, # HTML file, or a directory or `.zip` with `index.html` at its top level
+    name:str=None, # Exact Worker name, to choose the URL or update a site; defaults to `prefix` plus 16 random hex characters
+    prefix:str='site', # Start of the generated name when `name` isn't given
+)->str: # The site's URL
+    "Publish `path` at `https://{name}.{subdomain}.workers.dev/`, replacing any Worker called `name`. Hidden files are skipped, and search engines are asked not to index the site."
+    ws,acct = self.accounts.workers,self.account_id
+    if not acct: raise ValueError('account_id is required (pass it or set CLOUDFLARE_ACCOUNT_ID)')
+    fs = _site_files(path)
+    name = name or f'{prefix}-{secrets.token_hex(8)}'
+    sub = (await ws.subdomain.get(acct)).result.subdomain
+    cfg = {k: fs.pop(k, b'').decode() for k in ('_headers','_redirects')}
+    cfg['_headers'] += '\n/*\n  X-Robots-Tag: noindex\n'
+    manifest,parts = {},{}
+    for n,b in fs.items():
+        mime = mimetypes.guess_type(n)[0] or 'application/octet-stream'
+        h = hashlib.sha256(mime.encode() + b'\0' + b).hexdigest()[:32]
+        manifest['/'+n] = dict(hash=h, size=len(b))
+        parts[h] = (h, base64.b64encode(b), mime)
+    ses = (await ws.scripts.assets_upload_session.post(acct, name, manifest)).result
+    jwt = ses.jwt
+    for hs in ses.buckets or []:
+        res = (await ws.assets.upload.post(acct, base64=True, headers_={'Authorization': f'Bearer {ses.jwt}'}, body_={h: parts[h] for h in hs})).result
+        jwt = res.get('jwt', jwt)
+    meta = dict(compatibility_date='2026-12-28', assets=dict(jwt=jwt, config=dict(not_found_handling='404-page', **cfg)))
+    await ws.scripts.put(acct, name, metadata=meta)
+    await ws.scripts.subdomain.post(acct, name, enabled=True)
+    return f'https://{name}.{sub}.workers.dev/'
