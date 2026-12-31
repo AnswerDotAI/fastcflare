@@ -98,6 +98,12 @@ def _cf_auth(
     return hdrs, account_id, dict(token=token, email=email, api_key=api_key)
 
 # %% #9d46e0d3
+def _permission_groups(groups, names):
+    names = listify(names)
+    perms = [dict(id=p.id) for p in groups if p.name in names]
+    if not perms: raise ValueError(f'No matching permission groups for {names!r}')
+    return perms
+
 class CloudflareApi:
     "Cloudflare API client supporting user tokens, account tokens, and global API keys"
     def __init__(self,
@@ -112,15 +118,22 @@ class CloudflareApi:
         self.cli = OpenAPIClient(_cf_spec(), headers=hdrs)
         self.groups = self.cli.groups
 
-    async def _token_request(self, account_token, acct, perm_names):
-        api,args = (self.accounts.tokens, (acct,)) if account_token else (self.user.tokens, ())
+    def _require_account(self, account_id=None):
+        if acct := account_id or self.account_id: return acct
+        raise ValueError('account_id is required (pass it or set CLOUDFLARE_ACCOUNT_ID)')
+
+    async def _token_request(self, name, resources, perm_names, owner, expires_on=None):
+        api,args = (self.accounts.tokens, (owner,)) if owner else (self.user.tokens, ())
         groups = (await api.permission_groups.get(*args)).result
-        return partial(api.post, *args), [dict(id=p.id) for p in groups if p.name in perm_names]
+        policy = dict(effect='allow', resources=resources, permission_groups=_permission_groups(groups, perm_names))
+        kwargs = dict(name=name, policies=[policy])
+        if expires_on: kwargs['expires_on'] = expires_on
+        return await api.post(*args, **kwargs)
 
     async def verify(self):
         "Check credentials via `/user` (global API key), account token verify (`account_token=True`), or user token verify."
         if self.api_key: return await self.user.get()
-        if self.account_token: return await self.accounts.tokens.verify.get(account_id=self.account_id)
+        if self.account_token: return await self.accounts.tokens.verify.get(account_id=self._require_account())
         return await self.user.tokens.verify.get()
 
     def __dir__(self): return super().__dir__() + list(self.groups)
@@ -133,19 +146,18 @@ class CloudflareApi:
 async def create_token(
     self:CloudflareApi,
     doms, # Domain names the token may act on
-    perm_names, # Permission-group names, such as 'Zone Read' or 'DNS Write'. Names that don't match are skipped
+    perm_names, # Permission-group names, such as 'Zone Read' or 'DNS Write'. At least one must match; others are skipped
     name, # Name for the new token
     grp='account.zone.', # Resource prefix after `com.cloudflare.api.`
     account_token:bool=False, # Create an account-owned token (nests zone resources under `account_id`)?
     account_id:str=None, # Account ID for account-owned tokens; defaults to `self.account_id`
 ):
     "Create a user or account-owned API token limited to `doms`. The token's value is shown only in this response."
-    acct = account_id or self.account_id
-    post,perms = await self._token_request(account_token, acct, perm_names)
+    owner = self._require_account(account_id) if account_token else None
     prefix = f'com.cloudflare.api.{grp}'
     resources = {prefix + (await self.zones.list(name=d)).result[0].id: '*' for d in doms}
-    if account_token: resources = {f'com.cloudflare.api.account.{acct}': resources}
-    return await post(name=name, policies=[dict(effect='allow', resources=resources, permission_groups=perms)])
+    if owner: resources = {f'com.cloudflare.api.account.{owner}': resources}
+    return await self._token_request(name, resources, perm_names, owner)
 
 # %% #7e4a9033
 def r2_s3_creds(
@@ -181,14 +193,9 @@ async def create_r2_token(
     expires_on:str=None, # Optional RFC3339 expiration timestamp
 ) -> AttrDict:
     "Create a Cloudflare R2 API token and return both the API response (`token`) and derived S3 credentials (`s3`)."
-    acct = account_id or self.account_id
-    if not acct: raise ValueError('account_id is required (pass it or set CLOUDFLARE_ACCOUNT_ID)')
+    acct = self._require_account(account_id)
     perm,resources = _r2_scope(acct, buckets, write, jurisdiction)
-    post,perms = await self._token_request(account_token, acct, (perm,))
-    if not perms: raise ValueError(f'Permission group not found: {perm}')
-    kw = dict(name=name, policies=[dict(effect='allow', resources=resources, permission_groups=perms)])
-    if expires_on: kw['expires_on'] = expires_on
-    res = await post(**kw)
+    res = await self._token_request(name, resources, perm, acct if account_token else None, expires_on)
     return AttrDict(token=res, s3=r2_s3_creds(res.result.id, res.result.value, acct, jurisdiction))
 
 # %% #4761da38
@@ -218,8 +225,7 @@ async def publish_site(
     prefix:str='site', # Start of the generated name when `name` isn't given
 )->str: # The site's URL
     "Publish `path` at `https://{name}.{subdomain}.workers.dev/`, replacing any Worker called `name`. Hidden files are skipped, and search engines are asked not to index the site."
-    ws,acct = self.accounts.workers,self.account_id
-    if not acct: raise ValueError('account_id is required (pass it or set CLOUDFLARE_ACCOUNT_ID)')
+    ws,acct = self.accounts.workers,self._require_account()
     fs = _site_files(path)
     name = name or f'{prefix}-{secrets.token_hex(8)}'
     sub = (await ws.subdomain.get(acct)).result.subdomain
