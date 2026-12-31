@@ -2,6 +2,13 @@
 
 <!-- do not remove -->
 
+## 0.1.8
+
+### Bug Fixes
+
+- Import `SpecParser` from `fastspec.spec` ([#15](https://github.com/AnswerDotAI/fastcflare/pull/15)), thanks to [@jph00](https://github.com/jph00)
+
+
 ## 0.1.7
 
 ### Bug Fixes
