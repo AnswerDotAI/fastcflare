@@ -11,7 +11,8 @@ __all__ = ['CF_OPENAPI_URL', 'cf_names', 'cf_group_func', 'build_spec', 'Cloudfl
 import base64, hashlib, mimetypes, secrets, zipfile
 from fastcore.utils import *
 from fastcore.net import urljson
-from fastspec.oapi import SpecParser, OpenAPIClient
+from fastspec.oapi import OpenAPIClient
+from fastspec.spec import SpecParser
 from fastcore.apisurface import snake
 from collections import defaultdict
 
